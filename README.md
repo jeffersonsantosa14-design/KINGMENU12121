@@ -1,1477 +1,526 @@
---========================================================
--- 🔪 MURDER PANEL - COMPLETO
--- UM ÚNICO LOCAL SCRIPT
---========================================================
+
+-- FIVE M 2D | BOX + VIDA + DISTANCIA + TRACER
+-- LocalScript
+-- StarterPlayer > StarterPlayerScripts
 
 local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 
 local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
 
---========================================================
--- CONFIGURAÇÕES
---========================================================
-
-local FlyAtivo = false
-local Invisivel = false
 local ESPAtivo = false
-local FlySpeed = 70
+local TracerAtivo = false
+local Desenhos = {}
 
-local JogadorSelecionado = nil
-local RoleLocal = "Inocente"
-
-local ESPs = {}
-
---========================================================
 -- GUI
---========================================================
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "FiveM2D_Menu"
+GUI.IgnoreGuiInset = true
+GUI.ResetOnSpawn = false
+GUI.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
+-- MENU
+local Menu = Instance.new("Frame")
+Menu.Size = UDim2.fromOffset(200, 145)
+Menu.Position = UDim2.new(0, 25, 0.35, 0)
+Menu.BackgroundColor3 = Color3.fromRGB(18, 18, 23)
+Menu.BorderSizePixel = 0
+Menu.Active = true
+Menu.Draggable = true
+Menu.Parent = GUI
+
+Instance.new("UICorner", Menu).CornerRadius = UDim.new(0, 10)
+
+local Titulo = Instance.new("TextLabel")
+Titulo.Size = UDim2.new(1, 0, 0, 35)
+Titulo.BackgroundTransparency = 1
+Titulo.Text = "FIVEM 2D"
+Titulo.TextColor3 = Color3.new(1,1,1)
+Titulo.Font = Enum.Font.GothamBold
+Titulo.TextSize = 17
+Titulo.Parent = Menu
+
+local function CriarBotao(texto, posicao)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0.88, 0, 0, 37)
+    b.Position = UDim2.new(0.06, 0, 0, posicao)
+    b.BackgroundColor3 = Color3.fromRGB(150, 35, 35)
+    b.Text = texto
+    b.TextColor3 = Color3.new(1,1,1)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 14
+    b.Parent = Menu
+
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
+    return b
+end
+
+local BotaoESP = CriarBotao("BOX: OFF", 40)
+local BotaoTracer = CriarBotao("TRACER: OFF", 88)
+
+-- ELEMENTOS VISUAIS
+local function Criar(player)
+    if player == LocalPlayer or Desenhos[player] then return end
+
+    local pasta = Instance.new("Folder")
+    pasta.Name = "Visual_" .. player.UserId
+    pasta.Parent = GUI
+
+    -- CAIXA
+    local caixa = Instance.new("Frame")
+    caixa.BackgroundTransparency = 1
+    caixa.BorderSizePixel = 0
+    caixa.Visible = false
+    caixa.Parent = pasta
+
+    local borda = Instance.new("UIStroke")
+    borda.Color = Color3.fromRGB(255,255,255)
+    borda.Thickness = 1.5
+    borda.Parent = caixa
+
+    -- FUNDO DA VIDA
+    local fundoVida = Instance.new("Frame")
+    fundoVida.BackgroundColor3 = Color3.fromRGB(30,30,30)
+    fundoVida.BorderSizePixel = 0
+    fundoVida.Visible = false
+    fundoVida.Parent = pasta
+
+    local vida = Instance.new("Frame")
+    vida.AnchorPoint = Vector2.new(0,1)
+    vida.Position = UDim2.fromScale(0,1)
+    vida.Size = UDim2.fromScale(1,1)
+    vida.BackgroundColor3 = Color3.fromRGB(0,255,70)
+    vida.BorderSizePixel = 0
+    vida.Parent = fundoVida
+
+    -- DISTÂNCIA
+    local distancia = Instance.new("TextLabel")
+    distancia.BackgroundTransparency = 1
+    distancia.Size = UDim2.fromOffset(130,20)
+    distancia.AnchorPoint = Vector2.new(0.5,0)
+    distancia.TextColor3 = Color3.fromRGB(255,255,255)
+    distancia.TextStrokeTransparency = 0
+    distancia.Font = Enum.Font.GothamBold
+    distancia.TextSize = 13
+    distancia.Visible = false
+    distancia.Parent = pasta
+
+    -- TRACER
+    local linha = Instance.new("Frame")
+    linha.AnchorPoint = Vector2.new(0.5,0.5)
+    linha.BorderSizePixel = 0
+    linha.BackgroundColor3 = Color3.fromRGB(255,255,255)
+    linha.Size = UDim2.fromOffset(0,1)
+    linha.Visible = false
+    linha.Parent = pasta
+
+    Desenhos[player] = {
+        Pasta = pasta,
+        Caixa = caixa,
+        FundoVida = fundoVida,
+        Vida = vida,
+        Distancia = distancia,
+        Linha = linha
+    }
+end
+
+local function Remover(player)
+    if Desenhos[player] then
+        Desenhos[player].Pasta:Destroy()
+        Desenhos[player] = nil
+    end
+end
+
+-- CALCULAR CAIXA PELO TAMANHO REAL DO PERSONAGEM
+local function Atualizar(player, dados)
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+
+    if not character or not humanoid or not root or humanoid.Health <= 0 then
+        dados.Caixa.Visible = false
+        dados.FundoVida.Visible = false
+        dados.Distancia.Visible = false
+        dados.Linha.Visible = false
+        return
+    end
+
+    local localChar = LocalPlayer.Character
+    local localRoot = localChar and localChar:FindFirstChild("HumanoidRootPart")
+
+    if not localRoot then
+        dados.Caixa.Visible = false
+        dados.FundoVida.Visible = false
+        dados.Distancia.Visible = false
+        dados.Linha.Visible = false
+        return
+    end
+
+    local boxCFrame, boxSize = character:GetBoundingBox()
+    local metade = boxSize / 2
+
+    local pontos = {
+        Vector3.new(-metade.X,-metade.Y,-metade.Z),
+        Vector3.new(-metade.X,-metade.Y, metade.Z),
+        Vector3.new(-metade.X, metade.Y,-metade.Z),
+        Vector3.new(-metade.X, metade.Y, metade.Z),
+        Vector3.new(metade.X,-metade.Y,-metade.Z),
+        Vector3.new(metade.X,-metade.Y, metade.Z),
+        Vector3.new(metade.X, metade.Y,-metade.Z),
+        Vector3.new(metade.X, metade.Y, metade.Z)
+    }
+
+    local minX, minY = math.huge, math.huge
+    local maxX, maxY = -math.huge, -math.huge
+    local encontrou = false
+
+    for _, ponto in ipairs(pontos) do
+        local mundo = boxCFrame:PointToWorldSpace(ponto)
+        local tela = Camera:WorldToViewportPoint(mundo)
+
+        if tela.Z > 0 then
+            encontrou = true
+            minX = math.min(minX,tela.X)
+            minY = math.min(minY,tela.Y)
+            maxX = math.max(maxX,tela.X)
+            maxY = math.max(maxY,tela.Y)
+        end
+    end
+
+    if not encontrou or root.Position.Z == math.huge then
+        dados.Caixa.Visible = false
+        dados.FundoVida.Visible = false
+        dados.Distancia.Visible = false
+        dados.Linha.Visible = false
+        return
+    end
+
+    local largura = maxX-minX
+    local altura = maxY-minY
+
+    if largura < 2 or altura < 2 then
+        dados.Caixa.Visible = false
+        dados.FundoVida.Visible = false
+        dados.Distancia.Visible = false
+        dados.Linha.Visible = false
+        return
+    end
+
+    -- BOX
+    dados.Caixa.Position = UDim2.fromOffset(minX,minY)
+    dados.Caixa.Size = UDim2.fromOffset(largura,altura)
+    dados.Caixa.Visible = ESPAtivo
+
+    -- VIDA
+    dados.FundoVida.Position = UDim2.fromOffset(minX-9,minY)
+    dados.FundoVida.Size = UDim2.fromOffset(5,altura)
+    dados.FundoVida.Visible = ESPAtivo
+
+    local porcentagem = math.clamp(
+        humanoid.Health / math.max(humanoid.MaxHealth,1),
+        0,1
+    )
+
+    dados.Vida.Size = UDim2.fromScale(1,porcentagem)
+
+    if porcentagem > 0.5 then
+        dados.Vida.BackgroundColor3 = Color3.fromRGB(0,255,70)
+    elseif porcentagem > 0.25 then
+        dados.Vida.BackgroundColor3 = Color3.fromRGB(255,200,0)
+    else
+        dados.Vida.BackgroundColor3 = Color3.fromRGB(255,40,40)
+    end
+
+    -- DISTÂNCIA ABAIXO DA CAIXA
+    local studs = (localRoot.Position-root.Position).Magnitude
+    local metros = math.floor(studs * 0.28)
+
+    dados.Distancia.Text = metros .. " m"
+    dados.Distancia.Position = UDim2.fromOffset(
+        minX + largura/2,
+        maxY + 3
+    )
+    dados.Distancia.Visible = ESPAtivo
+
+    -- TRACER DO TOPO DA TELA ATÉ O JOGADOR
+    if TracerAtivo then
+        local inicio = Vector2.new(Camera.ViewportSize.X/2,0)
+        local destino = Vector2.new(minX+largura/2,minY)
+
+        local meio = (inicio+destino)/2
+        local delta = destino-inicio
+
+        dados.Linha.Position = UDim2.fromOffset(meio.X,meio.Y)
+        dados.Linha.Size = UDim2.fromOffset(delta.Magnitude,1)
+        dados.Linha.Rotation = math.deg(
+            math.atan2(delta.Y,delta.X)
+        )
+        dados.Linha.Visible = true
+    else
+        dados.Linha.Visible = false
+    end
+end
+
+-- BOTÃO BOX
+BotaoESP.MouseButton1Click:Connect(function()
+    ESPAtivo = not ESPAtivo
+
+    BotaoESP.Text = ESPAtivo and "BOX: ON" or "BOX: OFF"
+    BotaoESP.BackgroundColor3 = ESPAtivo
+        and Color3.fromRGB(20,145,65)
+        or Color3.fromRGB(150,35,35)
+end)
+
+-- BOTÃO TRACER
+BotaoTracer.MouseButton1Click:Connect(function()
+    TracerAtivo = not TracerAtivo
+
+    BotaoTracer.Text = TracerAtivo and "TRACER: ON" or "TRACER: OFF"
+    BotaoTracer.BackgroundColor3 = TracerAtivo
+        and Color3.fromRGB(20,145,65)
+        or Color3.fromRGB(150,35,35)
+end)
+
+-- JOGADORES
+local function Conectar(player)
+    Criar(player)
+
+    player.CharacterAdded:Connect(function()
+        task.wait(0.5)
+        if not Desenhos[player] then
+            Criar(player)
+        end
+    end)
+end
+
+for _, player in ipairs(Players:GetPlayers()) do
+    Conectar(player)
+end
+
+Players.PlayerAdded:Connect(Conectar)
+Players.PlayerRemoving:Connect(Remover)
+
+-- ATUALIZAÇÃO
+RunService:BindToRenderStep(
+    "FiveM2D_Atualizacao",
+    Enum.RenderPriority.Camera.Value + 1,
+    function()
+        Camera = workspace.CurrentCamera
+
+        for player, dados in pairs(Desenhos) do
+            Atualizar(player,dados)
+        end
+    end
+)
+
+
+-- MINI FOV PANEL - ROBLOX STUDIO
+-- Coloque em StarterPlayer > StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Player = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local Enabled = false
+local FOVSize = 150
+local Target = nil
+
+-- GUI
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "MurderPanel"
+Gui.Name = "MiniFOV"
 Gui.ResetOnSpawn = false
-Gui.IgnoreGuiInset = true
-Gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+Gui.Parent = Player:WaitForChild("PlayerGui")
 
---========================================================
--- PAINEL PRINCIPAL
---========================================================
+-- Painel
+local Panel = Instance.new("Frame")
+Panel.Size = UDim2.new(0, 220, 0, 170)
+Panel.Position = UDim2.new(0, 30, 0.4, 0)
+Panel.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+Panel.BorderSizePixel = 0
+Panel.Parent = Gui
 
-local Main = Instance.new("Frame")
-Main.Name = "Main"
-Main.Size = UDim2.new(0, 680, 0, 530)
-Main.Position = UDim2.new(0.5, -340, 0.5, -265)
-Main.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-Main.BorderSizePixel = 0
-Main.Parent = Gui
+Instance.new("UICorner", Panel).CornerRadius = UDim.new(0, 10)
 
-local MainCorner = Instance.new("UICorner")
-MainCorner.CornerRadius = UDim.new(0, 10)
-MainCorner.Parent = Main
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(180, 40, 255)
+Stroke.Thickness = 2
+Stroke.Parent = Panel
 
---========================================================
--- TOPO
---========================================================
-
-local Top = Instance.new("Frame")
-Top.Name = "Top"
-Top.Size = UDim2.new(1, 0, 0, 48)
-Top.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-Top.BorderSizePixel = 0
-Top.Parent = Main
-
-local TopCorner = Instance.new("UICorner")
-TopCorner.CornerRadius = UDim.new(0, 10)
-TopCorner.Parent = Top
-
+-- Título
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -60, 1, 0)
-Title.Position = UDim2.new(0, 15, 0, 0)
+Title.Size = UDim2.new(1, 0, 0, 35)
 Title.BackgroundTransparency = 1
-Title.Text = "🔪 MURDER PANEL"
-Title.TextColor3 = Color3.fromRGB(255, 255, 255)
-Title.TextSize = 20
+Title.Text = "MINI FOV"
+Title.TextColor3 = Color3.fromRGB(200, 100, 255)
 Title.Font = Enum.Font.GothamBold
-Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Parent = Top
+Title.TextSize = 17
+Title.Parent = Panel
 
-local Close = Instance.new("TextButton")
-Close.Size = UDim2.new(0, 42, 0, 34)
-Close.Position = UDim2.new(1, -48, 0, 7)
-Close.BackgroundColor3 = Color3.fromRGB(170, 40, 40)
-Close.Text = "X"
-Close.TextColor3 = Color3.fromRGB(255, 255, 255)
-Close.TextSize = 18
-Close.Font = Enum.Font.GothamBold
-Close.BorderSizePixel = 0
-Close.Parent = Top
+-- Botão ativar
+local Toggle = Instance.new("TextButton")
+Toggle.Size = UDim2.new(0, 180, 0, 32)
+Toggle.Position = UDim2.new(0, 20, 0, 45)
+Toggle.BackgroundColor3 = Color3.fromRGB(130, 35, 35)
+Toggle.Text = "FOV: DESATIVADO"
+Toggle.TextColor3 = Color3.new(1,1,1)
+Toggle.Font = Enum.Font.GothamBold
+Toggle.TextSize = 12
+Toggle.Parent = Panel
 
-local CloseCorner = Instance.new("UICorner")
-CloseCorner.CornerRadius = UDim.new(0, 7)
-CloseCorner.Parent = Close
+Instance.new("UICorner", Toggle).CornerRadius = UDim.new(0, 6)
 
---========================================================
--- BOTÃO PARA ABRIR
---========================================================
+-- Tamanho
+local SizeLabel = Instance.new("TextLabel")
+SizeLabel.Size = UDim2.new(1, 0, 0, 25)
+SizeLabel.Position = UDim2.new(0, 0, 0, 83)
+SizeLabel.BackgroundTransparency = 1
+SizeLabel.TextColor3 = Color3.new(1,1,1)
+SizeLabel.Font = Enum.Font.Gotham
+SizeLabel.TextSize = 13
+SizeLabel.Parent = Panel
 
-local Abrir = Instance.new("TextButton")
-Abrir.Size = UDim2.new(0, 100, 0, 38)
-Abrir.Position = UDim2.new(0, 15, 0.5, -19)
-Abrir.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-Abrir.Text = "🔪 ABRIR"
-Abrir.TextColor3 = Color3.fromRGB(255, 255, 255)
-Abrir.TextSize = 14
-Abrir.Font = Enum.Font.GothamBold
-Abrir.Visible = false
-Abrir.BorderSizePixel = 0
-Abrir.Parent = Gui
+-- Diminuir
+local Minus = Instance.new("TextButton")
+Minus.Size = UDim2.new(0, 45, 0, 30)
+Minus.Position = UDim2.new(0, 20, 0, 120)
+Minus.Text = "-"
+Minus.Parent = Panel
 
-local AbrirCorner = Instance.new("UICorner")
-AbrirCorner.CornerRadius = UDim.new(0, 8)
-AbrirCorner.Parent = Abrir
+-- Aumentar
+local Plus = Instance.new("TextButton")
+Plus.Size = UDim2.new(0, 45, 0, 30)
+Plus.Position = UDim2.new(1, -65, 0, 120)
+Plus.Text = "+"
+Plus.Parent = Panel
 
---========================================================
--- ÁREA DAS ABAS
---========================================================
+-- Círculo FOV
+local Circle = Instance.new("Frame")
+Circle.Name = "FOVCircle"
+Circle.AnchorPoint = Vector2.new(0.5, 0.5)
+Circle.Position = UDim2.fromScale(0.5, 0.5)
+Circle.Size = UDim2.fromOffset(FOVSize * 2, FOVSize * 2)
+Circle.BackgroundTransparency = 1
+Circle.Visible = false
+Circle.Parent = Gui
 
-local Tabs = Instance.new("Frame")
-Tabs.Size = UDim2.new(1, -20, 0, 42)
-Tabs.Position = UDim2.new(0, 10, 0, 58)
-Tabs.BackgroundTransparency = 1
-Tabs.Parent = Main
+Instance.new("UICorner", Circle).CornerRadius = UDim.new(1, 0)
 
-local TabFuncoes = Instance.new("TextButton")
-TabFuncoes.Size = UDim2.new(0, 140, 0, 38)
-TabFuncoes.Position = UDim2.new(0, 0, 0, 0)
-TabFuncoes.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-TabFuncoes.Text = "⚙ FUNÇÕES"
-TabFuncoes.TextColor3 = Color3.fromRGB(255, 255, 255)
-TabFuncoes.TextSize = 14
-TabFuncoes.Font = Enum.Font.GothamBold
-TabFuncoes.BorderSizePixel = 0
-TabFuncoes.Parent = Tabs
+local CircleStroke = Instance.new("UIStroke")
+CircleStroke.Color = Color3.fromRGB(190, 50, 255)
+CircleStroke.Thickness = 2
+CircleStroke.Parent = Circle
 
-local TabTP = Instance.new("TextButton")
-TabTP.Size = UDim2.new(0, 140, 0, 38)
-TabTP.Position = UDim2.new(0, 150, 0, 0)
-TabTP.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-TabTP.Text = "👤 TP PLAYER"
-TabTP.TextColor3 = Color3.fromRGB(255, 255, 255)
-TabTP.TextSize = 14
-TabTP.Font = Enum.Font.GothamBold
-TabTP.BorderSizePixel = 0
-TabTP.Parent = Tabs
-
-local TabInvestigar = Instance.new("TextButton")
-TabInvestigar.Size = UDim2.new(0, 150, 0, 38)
-TabInvestigar.Position = UDim2.new(0, 300, 0, 0)
-TabInvestigar.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-TabInvestigar.Text = "🔍 INVESTIGAR"
-TabInvestigar.TextColor3 = Color3.fromRGB(255, 255, 255)
-TabInvestigar.TextSize = 14
-TabInvestigar.Font = Enum.Font.GothamBold
-TabInvestigar.BorderSizePixel = 0
-TabInvestigar.Parent = Tabs
-
-local TabKill = Instance.new("TextButton")
-TabKill.Size = UDim2.new(0, 100, 0, 38)
-TabKill.Position = UDim2.new(0, 460, 0, 0)
-TabKill.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-TabKill.Text = "☠ KILL"
-TabKill.TextColor3 = Color3.fromRGB(255, 255, 255)
-TabKill.TextSize = 14
-TabKill.Font = Enum.Font.GothamBold
-TabKill.BorderSizePixel = 0
-TabKill.Parent = Tabs
-
---========================================================
--- FUNÇÕES
---========================================================
-
-local Funcoes = Instance.new("Frame")
-Funcoes.Size = UDim2.new(1, -20, 1, -115)
-Funcoes.Position = UDim2.new(0, 10, 0, 105)
-Funcoes.BackgroundTransparency = 1
-Funcoes.Parent = Main
-
-local function CriarBotao(parent, nome, posicao, cor)
-	local Botao = Instance.new("TextButton")
-	Botao.Size = UDim2.new(0, 200, 0, 45)
-	Botao.Position = posicao
-	Botao.BackgroundColor3 = cor or Color3.fromRGB(45, 45, 45)
-	Botao.Text = nome
-	Botao.TextColor3 = Color3.fromRGB(255, 255, 255)
-	Botao.TextSize = 15
-	Botao.Font = Enum.Font.GothamBold
-	Botao.BorderSizePixel = 0
-	Botao.Parent = parent
-
-	local Corner = Instance.new("UICorner")
-	Corner.CornerRadius = UDim.new(0, 7)
-	Corner.Parent = Botao
-
-	return Botao
+local function UpdateSize()
+    Circle.Size = UDim2.fromOffset(FOVSize * 2, FOVSize * 2)
+    SizeLabel.Text = "TAMANHO FOV: " .. FOVSize
 end
 
-local FlyBtn = CriarBotao(
-	Funcoes,
-	"✈ FLY: DESATIVADO",
-	UDim2.new(0, 10, 0, 15)
-)
+UpdateSize()
 
-local InvisBtn = CriarBotao(
-	Funcoes,
-	"👻 INVISÍVEL: DESATIVADO",
-	UDim2.new(0, 220, 0, 15)
-)
+Toggle.MouseButton1Click:Connect(function()
+    Enabled = not Enabled
+    Toggle.Text = Enabled and "FOV: ATIVADO" or "FOV: DESATIVADO"
+    Toggle.BackgroundColor3 = Enabled
+        and Color3.fromRGB(35, 130, 65)
+        or Color3.fromRGB(130, 35, 35)
 
-local ESPBtn = CriarBotao(
-	Funcoes,
-	"👁 ESP: DESATIVADO",
-	UDim2.new(0, 430, 0, 15)
-)
-
-local RoleLabel = Instance.new("TextLabel")
-RoleLabel.Size = UDim2.new(0, 300, 0, 40)
-RoleLabel.Position = UDim2.new(0, 10, 0, 80)
-RoleLabel.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-RoleLabel.Text = "🎭 CARGO: INOCENTE"
-RoleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-RoleLabel.TextSize = 15
-RoleLabel.Font = Enum.Font.GothamBold
-RoleLabel.BorderSizePixel = 0
-RoleLabel.Parent = Funcoes
-
-local RoleCorner = Instance.new("UICorner")
-RoleCorner.CornerRadius = UDim.new(0, 7)
-RoleCorner.Parent = RoleLabel
-
---========================================================
--- TP PLAYER
---========================================================
-
-local TPFrame = Instance.new("Frame")
-TPFrame.Size = UDim2.new(1, -20, 1, -115)
-TPFrame.Position = UDim2.new(0, 10, 0, 105)
-TPFrame.BackgroundTransparency = 1
-TPFrame.Visible = false
-TPFrame.Parent = Main
-
-local PesquisaTP = Instance.new("TextBox")
-PesquisaTP.Size = UDim2.new(0, 640, 0, 38)
-PesquisaTP.Position = UDim2.new(0, 10, 0, 5)
-PesquisaTP.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-PesquisaTP.PlaceholderText = "🔎 Pesquisar jogador..."
-PesquisaTP.Text = ""
-PesquisaTP.TextColor3 = Color3.fromRGB(255, 255, 255)
-PesquisaTP.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
-PesquisaTP.TextSize = 14
-PesquisaTP.Font = Enum.Font.Gotham
-PesquisaTP.BorderSizePixel = 0
-PesquisaTP.Parent = TPFrame
-
-local PesquisaCorner = Instance.new("UICorner")
-PesquisaCorner.CornerRadius = UDim.new(0, 7)
-PesquisaCorner.Parent = PesquisaTP
-
-local ListaTP = Instance.new("ScrollingFrame")
-ListaTP.Size = UDim2.new(0, 640, 0, 245)
-ListaTP.Position = UDim2.new(0, 10, 0, 50)
-ListaTP.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-ListaTP.BorderSizePixel = 0
-ListaTP.ScrollBarThickness = 5
-ListaTP.CanvasSize = UDim2.new(0, 0, 0, 0)
-ListaTP.Parent = TPFrame
-
-local LayoutTP = Instance.new("UIListLayout")
-LayoutTP.Padding = UDim.new(0, 5)
-LayoutTP.Parent = ListaTP
-
-local TPBtn = CriarBotao(
-	TPFrame,
-	"🚀 TELEPORTAR",
-	UDim2.new(0, 10, 0, 305)
-)
-
-local PullBtn = CriarBotao(
-	TPFrame,
-	"🧲 PUXAR PLAYER",
-	UDim2.new(0, 220, 0, 305)
-)
-
-local TPStatus = Instance.new("TextLabel")
-TPStatus.Size = UDim2.new(0, 400, 0, 35)
-TPStatus.Position = UDim2.new(0, 10, 0, 360)
-TPStatus.BackgroundTransparency = 1
-TPStatus.Text = "Nenhum jogador selecionado."
-TPStatus.TextColor3 = Color3.fromRGB(180, 180, 180)
-TPStatus.TextSize = 14
-TPStatus.Font = Enum.Font.Gotham
-TPStatus.TextXAlignment = Enum.TextXAlignment.Left
-TPStatus.Parent = TPFrame
-
---========================================================
--- INVESTIGAR
---========================================================
-
-local Investigar = Instance.new("Frame")
-Investigar.Size = UDim2.new(1, -20, 1, -115)
-Investigar.Position = UDim2.new(0, 10, 0, 105)
-Investigar.BackgroundTransparency = 1
-Investigar.Visible = false
-Investigar.Parent = Main
-
-local PesquisaInv = Instance.new("TextBox")
-PesquisaInv.Size = UDim2.new(0, 640, 0, 38)
-PesquisaInv.Position = UDim2.new(0, 10, 0, 5)
-PesquisaInv.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-PesquisaInv.PlaceholderText = "🔎 Pesquisar jogador..."
-PesquisaInv.Text = ""
-PesquisaInv.TextColor3 = Color3.fromRGB(255, 255, 255)
-PesquisaInv.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
-PesquisaInv.TextSize = 14
-PesquisaInv.Font = Enum.Font.Gotham
-PesquisaInv.BorderSizePixel = 0
-PesquisaInv.Parent = Investigar
-
-local InvCorner = Instance.new("UICorner")
-InvCorner.CornerRadius = UDim.new(0, 7)
-InvCorner.Parent = PesquisaInv
-
-local ListaInv = Instance.new("ScrollingFrame")
-ListaInv.Size = UDim2.new(0, 640, 0, 190)
-ListaInv.Position = UDim2.new(0, 10, 0, 50)
-ListaInv.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-ListaInv.BorderSizePixel = 0
-ListaInv.ScrollBarThickness = 5
-ListaInv.CanvasSize = UDim2.new(0, 0, 0, 0)
-ListaInv.Parent = Investigar
-
-local LayoutInv = Instance.new("UIListLayout")
-LayoutInv.Padding = UDim.new(0, 5)
-LayoutInv.Parent = ListaInv
-
-local Resultado = Instance.new("Frame")
-Resultado.Size = UDim2.new(0, 640, 0, 135)
-Resultado.Position = UDim2.new(0, 10, 0, 250)
-Resultado.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-Resultado.BorderSizePixel = 0
-Resultado.Parent = Investigar
-
-local ResultadoCorner = Instance.new("UICorner")
-ResultadoCorner.CornerRadius = UDim.new(0, 8)
-ResultadoCorner.Parent = Resultado
-
-local ResultadoTexto = Instance.new("TextLabel")
-ResultadoTexto.Size = UDim2.new(1, -20, 1, -20)
-ResultadoTexto.Position = UDim2.new(0, 10, 0, 10)
-ResultadoTexto.BackgroundTransparency = 1
-ResultadoTexto.Text = "Selecione um jogador para investigar."
-ResultadoTexto.TextColor3 = Color3.fromRGB(255, 255, 255)
-ResultadoTexto.TextSize = 14
-ResultadoTexto.Font = Enum.Font.Gotham
-ResultadoTexto.TextWrapped = true
-ResultadoTexto.TextXAlignment = Enum.TextXAlignment.Left
-ResultadoTexto.TextYAlignment = Enum.TextYAlignment.Top
-ResultadoTexto.Parent = Resultado
-
-local AtualizarItens = CriarBotao(
-	Investigar,
-	"🔍 INVESTIGAR ITENS",
-	UDim2.new(0, 10, 0, 395)
-)
-
---========================================================
--- BOTÕES DE CARGO
---========================================================
-
-local Sortear = CriarBotao(
-	Investigar,
-	"🎲 SORTEAR CARGO",
-	UDim2.new(0, 225, 0, 395)
-)
-
-local Assassino = CriarBotao(
-	Investigar,
-	"🔪 ASSASSINO",
-	UDim2.new(0, 440, 0, 395)
-)
-
-local Sheriff = CriarBotao(
-	Investigar,
-	"🔫 XERIFE",
-	UDim2.new(0, 225, 0, 445)
-)
-
-local Inocente = CriarBotao(
-	Investigar,
-	"🙂 INOCENTE",
-	UDim2.new(0, 440, 0, 445)
-)
-
---========================================================
--- KILL
---========================================================
-
-local KillFrame = Instance.new("Frame")
-KillFrame.Size = UDim2.new(1, -20, 1, -115)
-KillFrame.Position = UDim2.new(0, 10, 0, 105)
-KillFrame.BackgroundTransparency = 1
-KillFrame.Visible = false
-KillFrame.Parent = Main
-
-local PesquisaKill = Instance.new("TextBox")
-PesquisaKill.Size = UDim2.new(0, 640, 0, 40)
-PesquisaKill.Position = UDim2.new(0, 10, 0, 5)
-PesquisaKill.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-PesquisaKill.PlaceholderText = "🔎 Pesquisar jogador para matar..."
-PesquisaKill.Text = ""
-PesquisaKill.TextColor3 = Color3.fromRGB(255, 255, 255)
-PesquisaKill.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
-PesquisaKill.TextSize = 14
-PesquisaKill.Font = Enum.Font.Gotham
-PesquisaKill.BorderSizePixel = 0
-PesquisaKill.Parent = KillFrame
-
-local KillPesquisaCorner = Instance.new("UICorner")
-KillPesquisaCorner.CornerRadius = UDim.new(0, 7)
-KillPesquisaCorner.Parent = PesquisaKill
-
-local ListaKill = Instance.new("ScrollingFrame")
-ListaKill.Size = UDim2.new(0, 640, 0, 260)
-ListaKill.Position = UDim2.new(0, 10, 0, 55)
-ListaKill.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-ListaKill.BorderSizePixel = 0
-ListaKill.ScrollBarThickness = 5
-ListaKill.CanvasSize = UDim2.new(0, 0, 0, 0)
-ListaKill.Parent = KillFrame
-
-local LayoutKill = Instance.new("UIListLayout")
-LayoutKill.Padding = UDim.new(0, 5)
-LayoutKill.Parent = ListaKill
-
-local KillBtn = CriarBotao(
-	KillFrame,
-	"☠ DAR KILL NO PLAYER",
-	UDim2.new(0, 10, 0, 330),
-	Color3.fromRGB(150, 35, 35)
-)
-
-local KillStatus = Instance.new("TextLabel")
-KillStatus.Size = UDim2.new(0, 640, 0, 50)
-KillStatus.Position = UDim2.new(0, 10, 0, 385)
-KillStatus.BackgroundTransparency = 1
-KillStatus.Text = "Nenhum jogador selecionado."
-KillStatus.TextColor3 = Color3.fromRGB(180, 180, 180)
-KillStatus.TextSize = 14
-KillStatus.Font = Enum.Font.Gotham
-KillStatus.TextXAlignment = Enum.TextXAlignment.Left
-KillStatus.TextWrapped = true
-KillStatus.Parent = KillFrame
-
---========================================================
--- ABA
---========================================================
-
-local function Aba(nome)
-
-	Funcoes.Visible = nome == "FUNCOES"
-	TPFrame.Visible = nome == "TP"
-	Investigar.Visible = nome == "INVESTIGAR"
-	KillFrame.Visible = nome == "KILL"
-
-	TabFuncoes.BackgroundColor3 =
-		nome == "FUNCOES"
-		and Color3.fromRGB(60, 60, 60)
-		or Color3.fromRGB(40, 40, 40)
-
-	TabTP.BackgroundColor3 =
-		nome == "TP"
-		and Color3.fromRGB(60, 60, 60)
-		or Color3.fromRGB(40, 40, 40)
-
-	TabInvestigar.BackgroundColor3 =
-		nome == "INVESTIGAR"
-		and Color3.fromRGB(60, 60, 60)
-		or Color3.fromRGB(40, 40, 40)
-
-	TabKill.BackgroundColor3 =
-		nome == "KILL"
-		and Color3.fromRGB(90, 35, 35)
-		or Color3.fromRGB(40, 40, 40)
-end
-
-TabFuncoes.MouseButton1Click:Connect(function()
-	Aba("FUNCOES")
+    Circle.Visible = Enabled
+    Target = nil
 end)
 
-TabTP.MouseButton1Click:Connect(function()
-	Aba("TP")
+Plus.MouseButton1Click:Connect(function()
+    FOVSize = math.clamp(FOVSize + 10, 50, 500)
+    UpdateSize()
 end)
 
-TabInvestigar.MouseButton1Click:Connect(function()
-	Aba("INVESTIGAR")
+Minus.MouseButton1Click:Connect(function()
+    FOVSize = math.clamp(FOVSize - 10, 50, 500)
+    UpdateSize()
 end)
 
-TabKill.MouseButton1Click:Connect(function()
-	Aba("KILL")
-end)
+-- Arrastar painel
+local Dragging = false
+local DragStart
+local StartPosition
 
---========================================================
--- DRAG DO PAINEL
---========================================================
-
-local Arrastando = false
-local InicioMouse
-local InicioPos
-
-Top.InputBegan:Connect(function(input)
-
-	if input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.Touch then
-
-		Arrastando = true
-		InicioMouse = input.Position
-		InicioPos = Main.Position
-
-	end
-
-end)
-
-Top.InputEnded:Connect(function(input)
-
-	if input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.Touch then
-
-		Arrastando = false
-
-	end
-
+Title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        Dragging = true
+        DragStart = input.Position
+        StartPosition = Panel.Position
+    end
 end)
 
 UserInputService.InputChanged:Connect(function(input)
-
-	if not Arrastando then
-		return
-	end
-
-	if input.UserInputType ~= Enum.UserInputType.MouseMovement
-		and input.UserInputType ~= Enum.UserInputType.Touch then
-		return
-	end
-
-	local Delta = input.Position - InicioMouse
-
-	Main.Position = UDim2.new(
-		InicioPos.X.Scale,
-		InicioPos.X.Offset + Delta.X,
-		InicioPos.Y.Scale,
-		InicioPos.Y.Offset + Delta.Y
-	)
-
+    if Dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local Delta = input.Position - DragStart
+        Panel.Position = UDim2.new(
+            StartPosition.X.Scale,
+            StartPosition.X.Offset + Delta.X,
+            StartPosition.Y.Scale,
+            StartPosition.Y.Offset + Delta.Y
+        )
+    end
 end)
 
---========================================================
--- FECHAR / ABRIR
---========================================================
-
-Close.MouseButton1Click:Connect(function()
-	Main.Visible = false
-	Abrir.Visible = true
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        Dragging = false
+    end
 end)
 
-Abrir.MouseButton1Click:Connect(function()
-	Main.Visible = true
-	Abrir.Visible = false
+-- Encontrar cabeça dentro do FOV
+RunService.RenderStepped:Connect(function()
+    Camera = workspace.CurrentCamera
+
+    local Center = Camera.ViewportSize / 2
+    Circle.Position = UDim2.fromOffset(Center.X, Center.Y)
+
+    if not Enabled then
+        Target = nil
+        return
+    end
+
+    local ClosestDistance = FOVSize
+    local ClosestTarget = nil
+
+    for _, OtherPlayer in ipairs(Players:GetPlayers()) do
+        if OtherPlayer ~= Player then
+            local Character = OtherPlayer.Character
+            local Head = Character and Character:FindFirstChild("Head")
+            local Humanoid = Character and Character:FindFirstChildOfClass("Humanoid")
+
+            if Head and Humanoid and Humanoid.Health > 0 then
+                local Position, OnScreen =
+                    Camera:WorldToViewportPoint(Head.Position)
+
+                if OnScreen and Position.Z > 0 then
+                    local Distance =
+                        (Vector2.new(Position.X, Position.Y) - Center).Magnitude
+
+                    if Distance <= ClosestDistance then
+                        ClosestDistance = Distance
+                        ClosestTarget = Head
+                    end
+                end
+            end
+        end
+    end
+
+    Target = ClosestTarget
+
+    -- A câmera acompanha o alvo selecionado
+    if Target and Target.Parent then
+        local CurrentCFrame = Camera.CFrame
+        local Goal = CFrame.lookAt(
+            CurrentCFrame.Position,
+            Target.Position
+        )
+
+        Camera.CFrame = CurrentCFrame:Lerp(Goal, 0.18)
+    end
 end)
-
---========================================================
--- FLY
---========================================================
-
-local FlyConnection
-
-FlyBtn.MouseButton1Click:Connect(function()
-
-	FlyAtivo = not FlyAtivo
-
-	if FlyAtivo then
-
-		FlyBtn.Text = "✈ FLY: ATIVADO"
-		FlyBtn.BackgroundColor3 = Color3.fromRGB(35, 130, 70)
-
-		FlyConnection = RunService.RenderStepped:Connect(function()
-
-			local Character = LocalPlayer.Character
-
-			if not Character then
-				return
-			end
-
-			local Humanoid = Character:FindFirstChildOfClass("Humanoid")
-			local Root = Character:FindFirstChild("HumanoidRootPart")
-
-			if not Humanoid or not Root then
-				return
-			end
-
-			local Camera = workspace.CurrentCamera
-
-			local Direcao = Vector3.zero
-
-			if UserInputService:IsKeyDown(Enum.KeyCode.W) then
-				Direcao += Camera.CFrame.LookVector
-			end
-
-			if UserInputService:IsKeyDown(Enum.KeyCode.S) then
-				Direcao -= Camera.CFrame.LookVector
-			end
-
-			if UserInputService:IsKeyDown(Enum.KeyCode.D) then
-				Direcao += Camera.CFrame.RightVector
-			end
-
-			if UserInputService:IsKeyDown(Enum.KeyCode.A) then
-				Direcao -= Camera.CFrame.RightVector
-			end
-
-			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
-				Direcao += Vector3.new(0, 1, 0)
-			end
-
-			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-				Direcao -= Vector3.new(0, 1, 0)
-			end
-
-			if Direcao.Magnitude > 0 then
-				Direcao = Direcao.Unit
-			end
-
-			Root.AssemblyLinearVelocity = Direcao * FlySpeed
-			Humanoid.AutoRotate = false
-
-		end)
-
-	else
-
-		FlyBtn.Text = "✈ FLY: DESATIVADO"
-		FlyBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-
-		if FlyConnection then
-			FlyConnection:Disconnect()
-			FlyConnection = nil
-		end
-
-		local Character = LocalPlayer.Character
-
-		if Character then
-
-			local Humanoid = Character:FindFirstChildOfClass("Humanoid")
-			local Root = Character:FindFirstChild("HumanoidRootPart")
-
-			if Humanoid then
-				Humanoid.AutoRotate = true
-			end
-
-			if Root then
-				Root.AssemblyLinearVelocity = Vector3.zero
-			end
-
-		end
-
-	end
-
-end)
-
---========================================================
--- INVISÍVEL
---========================================================
-
-local function AplicarInvisibilidade()
-
-	local Character = LocalPlayer.Character
-
-	if not Character then
-		return
-	end
-
-	for _, Obj in ipairs(Character:GetDescendants()) do
-
-		if Obj:IsA("BasePart") then
-
-			Obj.LocalTransparencyModifier = Invisivel and 1 or 0
-
-		elseif Obj:IsA("Decal") then
-
-			Obj.Transparency = Invisivel and 1 or 0
-
-		end
-
-	end
-
-end
-
-InvisBtn.MouseButton1Click:Connect(function()
-
-	Invisivel = not Invisivel
-
-	if Invisivel then
-
-		InvisBtn.Text = "👻 INVISÍVEL: ATIVADO"
-		InvisBtn.BackgroundColor3 = Color3.fromRGB(35, 130, 70)
-
-	else
-
-		InvisBtn.Text = "👻 INVISÍVEL: DESATIVADO"
-		InvisBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-
-	end
-
-	AplicarInvisibilidade()
-
-end)
-
---========================================================
--- ESP
---========================================================
-
-local function RemoverESP(Player)
-
-	local Dados = ESPs[Player]
-
-	if Dados then
-
-		for _, Obj in ipairs(Dados) do
-
-			if Obj and Obj.Parent then
-				Obj:Destroy()
-			end
-
-		end
-
-		ESPs[Player] = nil
-
-	end
-
-end
-
-local function CriarESP(Player)
-
-	if Player == LocalPlayer then
-		return
-	end
-
-	RemoverESP(Player)
-
-	local Character = Player.Character
-
-	if not Character then
-		return
-	end
-
-	local Highlight = Instance.new("Highlight")
-	Highlight.Name = "MurderESP"
-	Highlight.FillTransparency = 0.65
-	Highlight.OutlineTransparency = 0
-	Highlight.Adornee = Character
-	Highlight.Parent = Character
-
-	local Billboard = Instance.new("BillboardGui")
-	Billboard.Name = "MurderESPName"
-	Billboard.Size = UDim2.new(0, 220, 0, 50)
-	Billboard.StudsOffset = Vector3.new(0, 3, 0)
-	Billboard.AlwaysOnTop = true
-	Billboard.Adornee = Character:FindFirstChild("Head")
-	Billboard.Parent = Character
-
-	local Text = Instance.new("TextLabel")
-	Text.Size = UDim2.new(1, 0, 1, 0)
-	Text.BackgroundTransparency = 1
-	Text.Text = Player.DisplayName .. "  @" .. Player.Name
-	Text.TextColor3 = Color3.fromRGB(255, 255, 255)
-	Text.TextStrokeTransparency = 0
-	Text.TextSize = 14
-	Text.Font = Enum.Font.GothamBold
-	Text.Parent = Billboard
-
-	ESPs[Player] = {
-		Highlight,
-		Billboard
-	}
-
-end
-
-ESPBtn.MouseButton1Click:Connect(function()
-
-	ESPAtivo = not ESPAtivo
-
-	if ESPAtivo then
-
-		ESPBtn.Text = "👁 ESP: ATIVADO"
-		ESPBtn.BackgroundColor3 = Color3.fromRGB(35, 130, 70)
-
-		for _, Player in ipairs(Players:GetPlayers()) do
-
-			if Player ~= LocalPlayer then
-				CriarESP(Player)
-			end
-
-		end
-
-	else
-
-		ESPBtn.Text = "👁 ESP: DESATIVADO"
-		ESPBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-
-		for Player in pairs(ESPs) do
-			RemoverESP(Player)
-		end
-
-	end
-
-end)
-
---========================================================
--- FUNÇÃO PARA COMPARAR PESQUISA
---========================================================
-
-local function Combina(Player, Pesquisa)
-
-	Pesquisa = string.lower(Pesquisa or "")
-
-	if Pesquisa == "" then
-		return true
-	end
-
-	local Nome = string.lower(Player.Name)
-	local Display = string.lower(Player.DisplayName)
-
-	return string.find(Nome, Pesquisa, 1, true) ~= nil
-		or string.find(Display, Pesquisa, 1, true) ~= nil
-
-end
-
---========================================================
--- LIMPAR LISTAS
---========================================================
-
-local function LimparLista(Frame)
-
-	for _, Obj in ipairs(Frame:GetChildren()) do
-
-		if Obj:IsA("TextButton") then
-			Obj:Destroy()
-		end
-
-	end
-
-end
-
---========================================================
--- SELECIONAR PLAYER
---========================================================
-
-local function SelecionarPlayer(Player, StatusLabel)
-
-	JogadorSelecionado = Player
-
-	if StatusLabel then
-
-		StatusLabel.Text =
-			"Selecionado: "
-			.. Player.DisplayName
-			.. "  @"
-			.. Player.Name
-
-	end
-
-end
-
---========================================================
--- CRIAR BOTÃO DE PLAYER
---========================================================
-
-local function CriarPlayerButton(Player, Parent, StatusLabel)
-
-	local Botao = Instance.new("TextButton")
-
-	Botao.Size = UDim2.new(1, -10, 0, 38)
-	Botao.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-
-	Botao.Text =
-		Player.DisplayName
-		.. "  @"
-		.. Player.Name
-
-	Botao.TextColor3 = Color3.fromRGB(255, 255, 255)
-	Botao.TextSize = 14
-	Botao.Font = Enum.Font.GothamBold
-	Botao.BorderSizePixel = 0
-	Botao.Parent = Parent
-
-	local Corner = Instance.new("UICorner")
-	Corner.CornerRadius = UDim.new(0, 6)
-	Corner.Parent = Botao
-
-	Botao.MouseButton1Click:Connect(function()
-
-		SelecionarPlayer(Player, StatusLabel)
-
-		Botao.BackgroundColor3 = Color3.fromRGB(65, 100, 65)
-
-	end)
-
-	return Botao
-
-end
-
---========================================================
--- ATUALIZAR TP
---========================================================
-
-local function AtualizarTPLista()
-
-	LimparLista(ListaTP)
-
-	for _, Player in ipairs(Players:GetPlayers()) do
-
-		if Player ~= LocalPlayer and Combina(Player, PesquisaTP.Text) then
-
-			CriarPlayerButton(
-				Player,
-				ListaTP,
-				TPStatus
-			)
-
-		end
-
-	end
-
-	task.wait()
-
-	ListaTP.CanvasSize = UDim2.new(
-		0,
-		0,
-		0,
-		LayoutTP.AbsoluteContentSize.Y + 10
-	)
-
-end
-
-PesquisaTP:GetPropertyChangedSignal("Text"):Connect(function()
-	AtualizarTPLista()
-end)
-
---========================================================
--- TP
---========================================================
-
-TPBtn.MouseButton1Click:Connect(function()
-
-	local Target = JogadorSelecionado
-
-	if not Target then
-
-		TPStatus.Text = "❌ Selecione um jogador."
-
-		return
-
-	end
-
-	local MeuCharacter = LocalPlayer.Character
-	local AlvoCharacter = Target.Character
-
-	if not MeuCharacter or not AlvoCharacter then
-
-		TPStatus.Text = "❌ Personagem não encontrado."
-
-		return
-
-	end
-
-	local MeuRoot = MeuCharacter:FindFirstChild("HumanoidRootPart")
-	local AlvoRoot = AlvoCharacter:FindFirstChild("HumanoidRootPart")
-
-	if not MeuRoot or not AlvoRoot then
-
-		TPStatus.Text = "❌ HumanoidRootPart não encontrado."
-
-		return
-
-	end
-
-	MeuRoot.CFrame =
-		AlvoRoot.CFrame * CFrame.new(3, 0, 0)
-
-	TPStatus.Text =
-		"✅ Teleportado para "
-		.. Target.DisplayName
-
-end)
-
---========================================================
--- PUXAR
---========================================================
-
-PullBtn.MouseButton1Click:Connect(function()
-
-	local Target = JogadorSelecionado
-
-	if not Target then
-
-		TPStatus.Text = "❌ Selecione um jogador."
-
-		return
-
-	end
-
-	local MeuCharacter = LocalPlayer.Character
-	local AlvoCharacter = Target.Character
-
-	if not MeuCharacter or not AlvoCharacter then
-		return
-	end
-
-	local MeuRoot = MeuCharacter:FindFirstChild("HumanoidRootPart")
-	local AlvoRoot = AlvoCharacter:FindFirstChild("HumanoidRootPart")
-
-	if not MeuRoot or not AlvoRoot then
-		return
-	end
-
-	AlvoRoot.CFrame =
-		MeuRoot.CFrame * CFrame.new(3, 0, 0)
-
-	TPStatus.Text =
-		"🧲 Tentativa de puxar "
-		.. Target.DisplayName
-
-end)
-
---========================================================
--- INVESTIGAÇÃO
---========================================================
-
-local function NormalizarNome(Nome)
-
-	Nome = string.lower(Nome)
-
-	Nome = string.gsub(Nome, "%s+", "")
-	Nome = string.gsub(Nome, "_", "")
-	Nome = string.gsub(Nome, "-", "")
-
-	return Nome
-
-end
-
-local function InvestigarPlayer(Player)
-
-	if not Player then
-
-		ResultadoTexto.Text =
-			"❌ Nenhum jogador selecionado."
-
-		return
-
-	end
-
-	local Itens = {}
-	local TemAssassino = false
-	local TemSheriff = false
-
-	local Backpack = Player:FindFirstChildOfClass("Backpack")
-
-	if Backpack then
-
-		for _, Obj in ipairs(Backpack:GetChildren()) do
-
-			if Obj:IsA("Tool") then
-				table.insert(Itens, Obj.Name)
-			end
-
-		end
-
-	end
-
-	local Character = Player.Character
-
-	if Character then
-
-		for _, Obj in ipairs(Character:GetChildren()) do
-
-			if Obj:IsA("Tool") then
-				table.insert(Itens, Obj.Name)
-			end
-
-		end
-
-	end
-
-	for _, Nome in ipairs(Itens) do
-
-		local N = NormalizarNome(Nome)
-
-		if N == "knife"
-			or N == "faca"
-			or N == "murderknife"
-			or N == "assassin"
-			or N == "dagger"
-			or string.find(N, "knife", 1, true)
-			or string.find(N, "faca", 1, true) then
-
-			TemAssassino = true
-
-		end
-
-		if N == "gun"
-			or N == "pistol"
-			or N == "sheriffgun"
-			or N == "sheriff"
-			or N == "revolver"
-			or N == "arma"
-			or string.find(N, "pistol", 1, true)
-			or string.find(N, "revolver", 1, true)
-			or string.find(N, "sheriff", 1, true) then
-
-			TemSheriff = true
-
-		end
-
-	end
-
-	local Texto = ""
-
-	Texto =
-		"👤 JOGADOR: "
-		.. Player.DisplayName
-		.. "\n\n"
-
-	if #Itens == 0 then
-
-		Texto =
-			Texto
-			.. "📦 Itens encontrados: nenhum\n"
-
-	else
-
-		Texto =
-			Texto
-			.. "📦 ITENS:\n"
-
-		for _, Nome in ipairs(Itens) do
-
-			Texto =
-				Texto
-				.. "• "
-				.. Nome
-				.. "\n"
-
-		end
-
-	end
-
-	Texto = Texto .. "\n🎭 POSSÍVEL CARGO: "
-
-	if TemAssassino then
-
-		Texto = Texto .. "🔪 ASSASSINO"
-
-	elseif TemSheriff then
-
-		Texto = Texto .. "🔫 XERIFE"
-
-	else
-
-		Texto = Texto .. "❔ NÃO IDENTIFICADO"
-
-	end
-
-	ResultadoTexto.Text = Texto
-
-end
-
-local function AtualizarInvLista()
-
-	LimparLista(ListaInv)
-
-	for _, Player in ipairs(Players:GetPlayers()) do
-
-		if Player ~= LocalPlayer
-			and Combina(Player, PesquisaInv.Text) then
-
-			CriarPlayerButton(
-				Player,
-				ListaInv,
-				nil
-			)
-
-		end
-
-	end
-
-	task.wait()
-
-	ListaInv.CanvasSize = UDim2.new(
-		0,
-		0,
-		0,
-		LayoutInv.AbsoluteContentSize.Y + 10
-	)
-
-end
-
-PesquisaInv:GetPropertyChangedSignal("Text"):Connect(function()
-
-	AtualizarInvLista()
-
-end)
-
-AtualizarItens.MouseButton1Click:Connect(function()
-
-	InvestigarPlayer(JogadorSelecionado)
-
-end)
-
---========================================================
--- CARGOS LOCAIS
---========================================================
-
-local function MostrarRole()
-
-	RoleLabel.Text =
-		"🎭 CARGO: "
-		.. string.upper(RoleLocal)
-
-end
-
-Sortear.MouseButton1Click:Connect(function()
-
-	local Roles = {
-		"Assassino",
-		"Xerife",
-		"Inocente"
-	}
-
-	RoleLocal =
-		Roles[math.random(1, #Roles)]
-
-	MostrarRole()
-
-	ResultadoTexto.Text =
-		"🎲 Cargo local sorteado: "
-		.. RoleLocal
-
-end)
-
-Assassino.MouseButton1Click:Connect(function()
-
-	RoleLocal = "Assassino"
-
-	MostrarRole()
-
-	ResultadoTexto.Text =
-		"🔪 Cargo local definido como ASSASSINO."
-
-end)
-
-Sheriff.MouseButton1Click:Connect(function()
-
-	RoleLocal = "Xerife"
-
-	MostrarRole()
-
-	ResultadoTexto.Text =
-		"🔫 Cargo local definido como XERIFE."
-
-end)
-
-Inocente.MouseButton1Click:Connect(function()
-
-	RoleLocal = "Inocente"
-
-	MostrarRole()
-
-	ResultadoTexto.Text =
-		"🙂 Cargo local definido como INOCENTE."
-
-end)
-
---========================================================
--- ATUALIZAR KILL
---========================================================
-
-local function AtualizarKillLista()
-
-	LimparLista(ListaKill)
-
-	for _, Player in ipairs(Players:GetPlayers()) do
-
-		if Player ~= LocalPlayer
-			and Combina(Player, PesquisaKill.Text) then
-
-			local Botao = CriarPlayerButton(
-				Player,
-				ListaKill,
-				KillStatus
-			)
-
-			Botao.MouseButton1Click:Connect(function()
-
-				JogadorSelecionado = Player
-
-				KillStatus.Text =
-					"☠ Selecionado para KILL: "
-					.. Player.DisplayName
-					.. "  @"
-					.. Player.Name
-
-			end)
-
-		end
-
-	end
-
-	task.wait()
-
-	ListaKill.CanvasSize = UDim2.new(
-		0,
-		0,
-		0,
-		LayoutKill.AbsoluteContentSize.Y + 10
-	)
-
-end
-
-PesquisaKill:GetPropertyChangedSignal("Text"):Connect(function()
-
-	AtualizarKillLista()
-
-end)
-
---========================================================
--- KILL
---========================================================
-
-KillBtn.MouseButton1Click:Connect(function()
-
-	local Target = JogadorSelecionado
-
-	if not Target then
-
-		KillStatus.Text =
-			"❌ Selecione um jogador primeiro."
-
-		return
-
-	end
-
-	if Target == LocalPlayer then
-
-		KillStatus.Text =
-			"❌ Você não pode selecionar você mesmo."
-
-		return
-
-	end
-
-	local Character = Target.Character
-
-	if not Character then
-
-		KillStatus.Text =
-			"❌ Personagem do jogador não encontrado."
-
-		return
-
-	end
-
-	local Humanoid =
-		Character:FindFirstChildOfClass("Humanoid")
-
-	if not Humanoid then
-
-		KillStatus.Text =
-			"❌ Humanoid não encontrado."
-
-		return
-
-	end
-
-	--====================================================
-	-- TENTATIVA LOCAL
-	--====================================================
-
-	Humanoid.Health = 0
-
-	KillStatus.Text =
-		"☠ Tentativa de KILL enviada para "
-		.. Target.DisplayName
-		.. ". Se o servidor controlar o dano, será necessário um RemoteEvent."
-end)
-
---========================================================
--- PLAYERS
---========================================================
-
-Players.PlayerAdded:Connect(function(Player)
-
-	Player.CharacterAdded:Connect(function()
-
-		task.wait(1)
-
-		AtualizarTPLista()
-		AtualizarInvLista()
-		AtualizarKillLista()
-
-		if ESPAtivo then
-			CriarESP(Player)
-		end
-
-	end)
-
-	AtualizarTPLista()
-	AtualizarInvLista()
-	AtualizarKillLista()
-
-end)
-
-Players.PlayerRemoving:Connect(function(Player)
-
-	RemoverESP(Player)
-
-	if JogadorSelecionado == Player then
-
-		JogadorSelecionado = nil
-
-		TPStatus.Text =
-			"Nenhum jogador selecionado."
-
-		KillStatus.Text =
-			"Nenhum jogador selecionado."
-
-	end
-
-	AtualizarTPLista()
-	AtualizarInvLista()
-	AtualizarKillLista()
-
-end)
-
---========================================================
--- RESPAWN
---========================================================
-
-LocalPlayer.CharacterAdded:Connect(function()
-
-	task.wait(1)
-
-	if Invisivel then
-		AplicarInvisibilidade()
-	end
-
-	if FlyAtivo then
-
-		local Character = LocalPlayer.Character
-		local Humanoid = Character and Character:FindFirstChildOfClass("Humanoid")
-
-		if Humanoid then
-			Humanoid.AutoRotate = false
-		end
-
-	end
-
-end)
-
---========================================================
--- ATUALIZAÇÃO INICIAL
---========================================================
-
-AtualizarTPLista()
-AtualizarInvLista()
-AtualizarKillLista()
-MostrarRole()
-Aba("FUNCOES")
-
---========================================================
--- FIM
---========================================================
