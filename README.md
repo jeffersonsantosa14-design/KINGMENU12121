@@ -1,4 +1,3 @@
-
 -- FIVE M 2D | BOX + VIDA + DISTANCIA + TRACER
 -- LocalScript
 -- StarterPlayer > StarterPlayerScripts
