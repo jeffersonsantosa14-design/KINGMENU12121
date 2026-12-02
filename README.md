@@ -523,3 +523,354 @@ RunService.RenderStepped:Connect(function()
         Camera.CFrame = CurrentCFrame:Lerp(Goal, 0.18)
     end
 end)
+
+-- FREECAM VISUAL
+-- SHIFT + P: ativar/desativar
+-- WASD: movimentar
+-- SPACE: subir | CTRL: descer
+-- SHIFT: acelerar
+-- Q / E: girar lentamente para os lados
+-- X: esconder somente o painel
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local ATIVADO = false
+local PAINEL_FECHADO = false
+
+local VELOCIDADE = 35
+local VELOCIDADE_RAPIDA = 100
+local SENSIBILIDADE = 0.0025
+local VELOCIDADE_GIRO = math.rad(65)
+
+local conexao
+local yaw = 0
+local pitch = 0
+local roll = 0
+local posicao
+
+local transparencias = {}
+local movimentoSalvo = nil
+
+-- GUI
+local gui = Instance.new("ScreenGui")
+gui.Name = "FreecamVisual"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local painel = Instance.new("Frame")
+painel.Name = "Painel"
+painel.Size = UDim2.fromOffset(210, 100)
+painel.Position = UDim2.new(0, 20, 0.5, -50)
+painel.BackgroundColor3 = Color3.fromRGB(13, 13, 16)
+painel.BorderSizePixel = 0
+painel.Parent = gui
+
+local canto = Instance.new("UICorner")
+canto.CornerRadius = UDim.new(0, 9)
+canto.Parent = painel
+
+local borda = Instance.new("UIStroke")
+borda.Color = Color3.fromRGB(210, 25, 35)
+borda.Thickness = 1.5
+borda.Parent = painel
+
+local titulo = Instance.new("TextLabel")
+titulo.Size = UDim2.new(1, -35, 0, 35)
+titulo.Position = UDim2.fromOffset(10, 3)
+titulo.BackgroundTransparency = 1
+titulo.Text = "FREECAM VISUAL"
+titulo.TextColor3 = Color3.fromRGB(255, 255, 255)
+titulo.Font = Enum.Font.GothamBold
+titulo.TextSize = 14
+titulo.TextXAlignment = Enum.TextXAlignment.Left
+titulo.Parent = painel
+
+local fechar = Instance.new("TextButton")
+fechar.Size = UDim2.fromOffset(25, 25)
+fechar.Position = UDim2.new(1, -30, 0, 5)
+fechar.BackgroundColor3 = Color3.fromRGB(130, 20, 30)
+fechar.Text = "X"
+fechar.TextColor3 = Color3.new(1, 1, 1)
+fechar.Font = Enum.Font.GothamBold
+fechar.TextSize = 13
+fechar.Parent = painel
+
+local fecharCanto = Instance.new("UICorner")
+fecharCanto.CornerRadius = UDim.new(0, 5)
+fecharCanto.Parent = fechar
+
+local botao = Instance.new("TextButton")
+botao.Size = UDim2.new(1, -20, 0, 38)
+botao.Position = UDim2.fromOffset(10, 52)
+botao.BackgroundColor3 = Color3.fromRGB(155, 25, 35)
+botao.Text = "ATIVAR"
+botao.TextColor3 = Color3.new(1, 1, 1)
+botao.Font = Enum.Font.GothamBold
+botao.TextSize = 14
+botao.Parent = painel
+
+local botaoCanto = Instance.new("UICorner")
+botaoCanto.CornerRadius = UDim.new(0, 6)
+botaoCanto.Parent = botao
+
+-- Personagem
+local function esconderPersonagem()
+	local character = player.Character
+	if not character then return end
+
+	transparencias = {}
+
+	for _, objeto in ipairs(character:GetDescendants()) do
+		if objeto:IsA("BasePart") then
+			transparencias[objeto] = {
+				tipo = "parte",
+				valor = objeto.LocalTransparencyModifier
+			}
+			objeto.LocalTransparencyModifier = 1
+		end
+	end
+end
+
+local function mostrarPersonagem()
+	for objeto, dados in pairs(transparencias) do
+		if objeto and objeto.Parent then
+			if dados.tipo == "parte" then
+				objeto.LocalTransparencyModifier = dados.valor
+			end
+		end
+	end
+
+	transparencias = {}
+end
+
+-- Movimento
+local function pararPersonagem()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+	if not humanoid then return end
+
+	movimentoSalvo = {
+		humanoid = humanoid,
+		walkSpeed = humanoid.WalkSpeed,
+		jumpPower = humanoid.JumpPower,
+		jumpHeight = humanoid.JumpHeight,
+		autoRotate = humanoid.AutoRotate
+	}
+
+	humanoid.WalkSpeed = 0
+	humanoid.JumpPower = 0
+	humanoid.JumpHeight = 0
+	humanoid.AutoRotate = false
+
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+end
+
+local function restaurarMovimento()
+	if not movimentoSalvo then return end
+
+	local dados = movimentoSalvo
+	movimentoSalvo = nil
+
+	local humanoid = dados.humanoid
+	if humanoid and humanoid.Parent then
+		humanoid.WalkSpeed = dados.walkSpeed
+		humanoid.JumpPower = dados.jumpPower
+		humanoid.JumpHeight = dados.jumpHeight
+		humanoid.AutoRotate = dados.autoRotate
+	end
+end
+
+-- Câmera
+local function restaurarCamera()
+	camera = workspace.CurrentCamera
+	if not camera then return end
+
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+	camera.CameraType = Enum.CameraType.Custom
+
+	if humanoid then
+		camera.CameraSubject = humanoid
+	end
+
+	UIS.MouseBehavior = Enum.MouseBehavior.Default
+	UIS.MouseIconEnabled = true
+end
+
+local function atualizarBotao()
+	if ATIVADO then
+		botao.Text = "DESATIVAR"
+		botao.BackgroundColor3 = Color3.fromRGB(65, 65, 70)
+	else
+		botao.Text = "ATIVAR"
+		botao.BackgroundColor3 = Color3.fromRGB(155, 25, 35)
+	end
+end
+
+local function desativar()
+	ATIVADO = false
+
+	if conexao then
+		conexao:Disconnect()
+		conexao = nil
+	end
+
+	mostrarPersonagem()
+	restaurarMovimento()
+	restaurarCamera()
+	atualizarBotao()
+end
+
+local function ativar()
+	if ATIVADO then return end
+
+	camera = workspace.CurrentCamera
+	if not camera then return end
+
+	ATIVADO = true
+
+	local cf = camera.CFrame
+	posicao = cf.Position
+
+	local look = cf.LookVector
+	yaw = math.atan2(-look.X, -look.Z)
+	pitch = math.asin(math.clamp(look.Y, -1, 1))
+	roll = 0
+
+	esconderPersonagem()
+	pararPersonagem()
+
+	UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+	UIS.MouseIconEnabled = false
+
+	camera.CameraType = Enum.CameraType.Scriptable
+	atualizarBotao()
+
+	conexao = RunService.RenderStepped:Connect(function(dt)
+		if not ATIVADO then return end
+
+		camera = workspace.CurrentCamera
+		if not camera then return end
+
+		local delta = UIS:GetMouseDelta()
+
+		yaw = yaw - delta.X * SENSIBILIDADE
+		pitch = math.clamp(
+			pitch - delta.Y * SENSIBILIDADE,
+			math.rad(-89),
+			math.rad(89)
+		)
+
+		if UIS:IsKeyDown(Enum.KeyCode.Q) then
+			roll = roll + VELOCIDADE_GIRO * dt
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.E) then
+			roll = roll - VELOCIDADE_GIRO * dt
+		end
+
+		local velocidade = VELOCIDADE
+		if UIS:IsKeyDown(Enum.KeyCode.LeftShift)
+			or UIS:IsKeyDown(Enum.KeyCode.RightShift) then
+			velocidade = VELOCIDADE_RAPIDA
+		end
+
+		local frente = Vector3.new(
+			-math.sin(yaw),
+			0,
+			-math.cos(yaw)
+		)
+
+		local direita = Vector3.new(
+			math.cos(yaw),
+			0,
+			-math.sin(yaw)
+		)
+
+		local movimento = Vector3.zero
+
+		if UIS:IsKeyDown(Enum.KeyCode.W) then
+			movimento += frente
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.S) then
+			movimento -= frente
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.D) then
+			movimento += direita
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.A) then
+			movimento -= direita
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.Space) then
+			movimento += Vector3.yAxis
+		end
+
+		if UIS:IsKeyDown(Enum.KeyCode.LeftControl)
+			or UIS:IsKeyDown(Enum.KeyCode.RightControl) then
+			movimento -= Vector3.yAxis
+		end
+
+		if movimento.Magnitude > 0 then
+			posicao += movimento.Unit * velocidade * dt
+		end
+
+		camera.CFrame =
+			CFrame.new(posicao)
+			* CFrame.Angles(0, yaw, 0)
+			* CFrame.Angles(pitch, 0, 0)
+			* CFrame.Angles(0, 0, roll)
+	end)
+end
+
+local function alternar()
+	if ATIVADO then
+		desativar()
+	else
+		ativar()
+	end
+end
+
+-- Botões
+botao.MouseButton1Click:Connect(alternar)
+
+fechar.MouseButton1Click:Connect(function()
+	PAINEL_FECHADO = true
+	painel.Visible = false
+end)
+
+-- Atalho SHIFT + P
+UIS.InputBegan:Connect(function(input, processado)
+	if processado then return end
+
+	if input.KeyCode == Enum.KeyCode.P
+		and (UIS:IsKeyDown(Enum.KeyCode.LeftShift)
+		or UIS:IsKeyDown(Enum.KeyCode.RightShift)) then
+		alternar()
+	end
+end)
+
+-- Se renascer, encerra a Freecam e restaura a câmera
+player.CharacterAdded:Connect(function()
+	if ATIVADO then
+		desativar()
+	else
+		task.defer(restaurarCamera)
+	end
+end)
+
+atualizarBotao()
